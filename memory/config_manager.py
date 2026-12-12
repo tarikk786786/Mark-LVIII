@@ -122,8 +122,9 @@ def is_configured() -> bool:
 
 
 def get_assistant_name() -> str:
-    """Return the configured assistant name, or 'JARVIS' if not set."""
-    return load_api_keys().get("assistant_name", "JARVIS") or "JARVIS"
+    """Return the configured assistant name, or AYAT if not set."""
+    from core.ayat_companion import assistant_name
+    return assistant_name(load_api_keys().get("assistant_name"))
 
 
 def get_user_name() -> str:
@@ -136,7 +137,8 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
     """Persist assistant name and user name to config."""
     ensure_config_dir()
     data = _read_for_write()
-    data["assistant_name"] = assistant_name.strip() or "JARVIS"
+    from core.ayat_companion import assistant_name as resolve_assistant_name
+    data["assistant_name"] = resolve_assistant_name(assistant_name)
     data["user_name"] = user_name.strip()
     _write_config(data)
 
@@ -509,10 +511,22 @@ def get_providers() -> dict:
 
 
 def get_provider_mode() -> str:
-    """Which engine holds the conversation. Defaults to Gemini Live."""
+    """Which engine holds the conversation.
+
+    An explicit choice is honoured. A config that never chose a mode keeps
+    Gemini Live when a Gemini key is already stored, so an existing Mark
+    install is not silently moved. A new install with no key starts on the
+    local pipeline, and Gemini is never selected as a later fallback.
+    """
+    cfg = load_api_keys()
+    if cfg.get("local_only"):
+        return PROVIDER_MODE_PIPELINE
     mode = str(get_providers().get("mode", "") or "").strip().lower()
-    return mode if mode in (PROVIDER_MODE_GEMINI, PROVIDER_MODE_PIPELINE) \
-        else PROVIDER_MODE_GEMINI
+    if mode in (PROVIDER_MODE_GEMINI, PROVIDER_MODE_PIPELINE):
+        return mode
+    if str(cfg.get("gemini_api_key") or "").strip():
+        return PROVIDER_MODE_GEMINI
+    return PROVIDER_MODE_PIPELINE
 
 
 def get_provider_config(provider_id: str) -> dict:

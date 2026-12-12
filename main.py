@@ -345,9 +345,10 @@ def _load_system_prompt() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         return (
-            "You are JARVIS, Tony Stark's AI assistant. "
-            "Be concise, direct, and always use the provided tools to complete tasks. "
-            "Never simulate or guess results — always call the appropriate tool."
+            "You are AYAT, a personal AI companion. "
+            "Be warm, concise, and always use the provided tools to complete tasks. "
+            "Never simulate or guess results — always call the appropriate tool. "
+            "Stay transparent that you are an AI."
         )
 
 _CTRL_RE = re.compile(r"<ctrl\d+>", re.IGNORECASE)
@@ -1394,10 +1395,11 @@ class JarvisLive:
         # Load customization from config
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
-            self._asst_name = (_cfg.get("assistant_name") or "JARVIS").strip()
+            from core.ayat_companion import assistant_name as resolve_assistant_name
+            self._asst_name = resolve_assistant_name(_cfg.get("assistant_name"))
             _user_name = (_cfg.get("user_name") or "").strip()
         except Exception:
-            self._asst_name = "JARVIS"
+            self._asst_name = "AYAT"
             _user_name = ""
 
         memory     = load_memory()
@@ -1428,7 +1430,8 @@ class JarvisLive:
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "
             f"Always refer to yourself as {self._asst_name}.\n"
-            f"{_addr}\n\n"
+            f"{_addr}\n"
+            f"{__import__('core.ayat_companion', fromlist=['companion_directive']).companion_directive()}\n\n"
         )
 
         # Everything the model is told about *itself* is derived here, not
@@ -1593,6 +1596,16 @@ class JarvisLive:
         print(f"[JARVIS] 🔧 {name}  {args}")
         _t_tool = time.monotonic()
         self.ui.set_state("THINKING")
+        try:
+            from core.ayat_guard import blocked_reason
+            stopped = blocked_reason(name)
+        except Exception:
+            stopped = ""
+        if stopped:
+            return types.FunctionResponse(
+                id=fc.id, name=name,
+                response={"result": stopped}
+            )
 
 
         if name == "save_memory":
@@ -2304,10 +2317,18 @@ class JarvisLive:
                 f" Also briefly and naturally mention that {_when}: {last['summary']}"
             )
 
+        try:
+            from core.ayat_companion import greeting as ayat_greeting
+            suggested = ayat_greeting(owner_name=name or "", language="hinglish")
+        except Exception:
+            suggested = ""
         p1 = (
-            f"Greet the user warmly, mention it is {time_str}"
+            f"Greet the user warmly as AYAT, a respectful AI companion. "
+            f"A natural greeting for this moment is: {suggested} "
+            f"Mention it is {time_str}"
             f"{', and say you are fetching the news now' if want_news else ''}.{session_clause} "
-            f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause}"
+            f"Keep it to 2 short sentences max. Do not call any tools.{lang_clause}{name_clause} "
+            f"Stay transparent that you are an AI companion."
         )
 
         # Clear the turn-done event so we can wait for Phase 1 to finish
@@ -2655,12 +2676,10 @@ class JarvisLive:
             caps["audio_out"] = bool(str(pipe.get("tts") or "").strip())
             return caps
         except Exception as e:
-            # A local engine that will not start must never mean no assistant.
-            # Falling back to Live is the whole reason the ladder exists, and
-            # the reason is said out loud rather than left in a console.
-            # Said once per reason, not on every reconnect attempt.
-            note = (f"SYS: local engine unavailable ({e}) — using Gemini Live."
-                    if _gemini_usable() else f"SYS: local engine unavailable ({e}).")
+            # A local engine that will not start is reported. Gemini Live is
+            # never an automatic paid fallback: it runs only when the user
+            # chose the Gemini engine.
+            note = f"SYS: local engine unavailable ({e}). Gemini Live was not started as a fallback."
             if note != getattr(self, "_engine_fail_said", ""):
                 self._engine_fail_said = note
                 self.ui.write_log(note)
@@ -2773,6 +2792,15 @@ class JarvisLive:
                 # install this returns None in a few microseconds and nothing
                 # below behaves any differently.
                 self._engine_caps = self._resolve_engine_caps()
+                if self._engine_mode() == "pipeline" and self._engine_caps is None:
+                    if not getattr(self, "_no_engine_said", False):
+                        self._no_engine_said = True
+                        self.ui.write_log(
+                            "SYS: Local engine is not ready. Open ⚙ → ENGINE & PROVIDERS "
+                            "and choose speech, model and voice. Gemini Live was not started.")
+                    self.ui.set_state("SLEEPING")
+                    await asyncio.sleep(5)
+                    continue
                 if self._engine_caps is None and not _gemini_usable():
                     # Nothing can hold the conversation: Gemini has no key (or the
                     # user chose not to use it) and no local engine is set up.
@@ -2860,11 +2888,11 @@ class JarvisLive:
                     if self._wake_enabled and wake_ok and (first_connect or not self._awake):
                         self._awake = False
                         self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: JARVIS online — sleeping. Say 'Hey Jarvis' to wake me.")
+                        self.ui.write_log(f"SYS: {self._asst_name} online — sleeping. Say 'Hey Jarvis' to wake me.")
                     else:
                         self._awake = True
                         self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: JARVIS online.")
+                        self.ui.write_log(f"SYS: {self._asst_name} online.")
 
                     # What this machine will not permit, said once, on screen.
                     #

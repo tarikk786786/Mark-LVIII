@@ -911,7 +911,8 @@ def build_system_prompt(decls: list) -> str:
     from memory.memory_manager import format_memory_for_prompt, load_memory
 
     cfg = load_api_keys()
-    name = (cfg.get("assistant_name") or "JARVIS").strip() or "JARVIS"
+    from core.ayat_companion import assistant_name
+    name = assistant_name(cfg.get("assistant_name"))
     user = (cfg.get("user_name") or "").strip()
     try:
         template = (BASE_DIR / "core" / "prompt.txt").read_text(encoding="utf-8")
