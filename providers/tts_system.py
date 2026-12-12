@@ -162,19 +162,31 @@ def list_voices(refresh: bool = False) -> list[str]:
     return list(found)
 
 
+def _sapi_voice_names() -> list[str]:
+    ps = _powershell()
+    if not ps:
+        return []
+    out = _run([ps, "-NoProfile", "-NonInteractive", "-Command",
+                "Add-Type -AssemblyName System.Speech; "
+                "(New-Object System.Speech.Synthesis.SpeechSynthesizer)"
+                ".GetInstalledVoices() | "
+                "ForEach-Object { $_.VoiceInfo.Name }"], timeout=20)
+    return [l.strip() for l in
+            out.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
+
+
 def _read_voices() -> list[str]:
     try:
         if _SYS == "Windows":
-            ps = _powershell()
-            if not ps:
-                return []
-            out = _run([ps, "-NoProfile", "-NonInteractive", "-Command",
-                        "Add-Type -AssemblyName System.Speech; "
-                        "(New-Object System.Speech.Synthesis.SpeechSynthesizer)"
-                        ".GetInstalledVoices() | "
-                        "ForEach-Object { $_.VoiceInfo.Name }"], timeout=20)
-            return [l.strip() for l in
-                    out.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
+            names = _sapi_voice_names()
+            try:
+                from core.windows_voices import voice_names
+                for name in voice_names():
+                    if name not in names:
+                        names.append(name)
+            except Exception:
+                pass
+            return names
 
         if _SYS == "Darwin":
             out = _run(["say", "-v", "?"], timeout=20)
@@ -232,6 +244,11 @@ class SystemTTS:
         # script — see the module docstring. The voice name is the only thing
         # substituted, and it is quoted and doubled so a name with an
         # apostrophe cannot end the string early.
+        sapi_names = set(_sapi_voice_names())
+        if self.voice and self.voice not in sapi_names:
+            from core.windows_voices import synthesize_onecore
+            synthesize_onecore(text_file, wav_file, self.voice, self.rate)
+            return
         voice = self.voice.replace("'", "''")
         select = (f"$s.SelectVoice('{voice}');" if self.voice else "")
         script = (
@@ -284,7 +301,31 @@ class SystemTTS:
             "no speech engine found — install espeak-ng "
             "(apt install espeak-ng, dnf install espeak-ng, pacman -S espeak-ng)")
 
+    def _prepare_voice(self, text: str) -> None:
+        from core.ayat_companion import detect_spoken_language, voice_covers_text
+        language = detect_spoken_language(text)
+        if self.voice and not voice_covers_text(self.voice, text):
+            raise RuntimeError(
+                f"The selected voice ({self.voice}) does not cover this language. "
+                "An English or male voice will not be substituted for Hindi or Urdu."
+            )
+        if self.voice or _SYS != "Windows":
+            return
+        try:
+            from core.windows_voices import select_voice
+        except Exception:
+            return
+        chosen = select_voice(language if language != "hinglish" else "english")
+        if language in {"hindi", "urdu"} and chosen is None:
+            raise RuntimeError(
+                "No local female voice covers this language. "
+                "AYAT will not speak Hindi or Urdu with an English or male voice."
+            )
+        if chosen is not None:
+            self.voice = chosen["name"]
+
     def _synth_blocking(self, text: str) -> bytes:
+        self._prepare_voice(text)
         # Both files are created and closed before the engine is pointed at
         # them: on Windows a file still open in this process cannot be written
         # by another one, which is the standard way this fails there and not

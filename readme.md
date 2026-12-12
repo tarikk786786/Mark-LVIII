@@ -1,5 +1,10 @@
-# ⚙️ MARK LVIII (58)
+# ⚙️ MARK LVIII (58) — AYAT companion foundation
 ### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
+
+This fork keeps Mark LVIII as the desktop runtime and adds the AYAT companion
+identity, local voice policy and control actions. Original Mark LVIII authorship,
+copyright and the CC BY-NC 4.0 license remain in force. Commercial use is not
+permitted. Upstream: https://github.com/FatihMakes/Mark-LVIII
 
 > 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
 
