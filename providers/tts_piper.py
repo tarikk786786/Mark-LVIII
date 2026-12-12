@@ -371,6 +371,12 @@ class PiperTTS:
         chosen = voice or self._pick(language)
         if not chosen:
             raise RuntimeError("no Piper voice is chosen")
+        code = (language or "").split("-")[0].split("_")[0].lower()
+        if code in {"hi", "ur"} and language_of(chosen) != code:
+            raise RuntimeError(
+                "No installed Piper voice covers this language. "
+                "An English voice will not be substituted for Hindi or Urdu."
+            )
         model = await asyncio.to_thread(self._load, chosen)
         self.last_voice = chosen
         rate = int(getattr(model.config, "sample_rate", 22050))
